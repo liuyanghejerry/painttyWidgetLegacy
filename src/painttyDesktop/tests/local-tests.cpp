@@ -2,6 +2,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QCheckBox>
 #include <QDataStream>
 #include <QFile>
 #include <QFileDialog>
@@ -22,6 +23,7 @@
 #include <QPointingDevice>
 #include <QScrollBar>
 #include "misc/singleshortcut.h"
+#include "misc/singleton.h"
 #include <QToolBar>
 #include <QTranslator>
 #include <QUndoStack>
@@ -698,6 +700,140 @@ private slots:
             QVERIFY(!action->objectName().contains("V3"));
     }
 
+    void holdEraserThenContinueDrawing_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
+        QTest::newRow("N") << int(Qt::Key_N) << Qt::KeyboardModifiers();
+        QTest::newRow("E alias") << int(Qt::Key_E) << Qt::KeyboardModifiers();
+        QTest::newRow("custom Shift+K") << int(Qt::Key_K) << Qt::KeyboardModifiers(Qt::ShiftModifier);
+    }
+
+    void holdEraserThenContinueDrawing()
+    {
+        QFETCH(int, key);
+        QFETCH(Qt::KeyboardModifiers, modifiers);
+        auto &shortcuts = Singleton<ShortcutManager>::instance();
+        const auto original = shortcuts.shortcut("basiceraser")["key"].value<QKeySequence>();
+        const auto restoreBinding = qScopeGuard([&] {
+            shortcuts.setShortcut("basiceraser", original, ShortcutManager::Single);
+        });
+        if (key == Qt::Key_K)
+            shortcuts.setShortcut("basiceraser", QKeySequence("Shift+K"), ShortcutManager::Single);
+
+        MainWindow window;
+        window.newProject(128, 128);
+        window.show(); window.activateWindow(); QTest::qWait(30);
+        auto *view = window.findChild<CanvasContainer *>();
+        auto *canvas = canvasOf(window);
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_M);
+        if (key == Qt::Key_K) {
+            QTest::keyClick(view, Qt::Key_N);
+            QTest::keyClick(view, Qt::Key_E);
+        }
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("binarybrush"));
+        canvas->setBrushWidth(17);
+        canvas->setBrushColor(Qt::red);
+        const QPoint point(50, 50);
+        auto pixel = [&] { return canvas->projectState().layers[0].image.pixelColor(point); };
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(pixel(), QColor(Qt::red));
+
+        QTest::keyPress(view, Qt::Key(key), modifiers);
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("basiceraser"));
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, point - QPoint(3, 0));
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, point + QPoint(3, 0));
+        QCOMPARE(pixel().alpha(), 0);
+        QTest::qWait(250);
+        QKeyEvent repeatRelease(QEvent::KeyRelease, key, modifiers, QString(), true);
+        QApplication::sendEvent(view, &repeatRelease);
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("basiceraser"));
+
+        QTest::keyRelease(view, Qt::Key(key), modifiers);
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("binarybrush"));
+        QCOMPARE(canvas->brushSettings()["width"].toInt(), 17);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(pixel(), QColor(Qt::red));
+        QTest::keyClick(view, Qt::Key(key), modifiers);
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("basiceraser"));
+    }
+
+    void eraserAliasesRestoreThePreviousToolOnLastRelease()
+    {
+        MainWindow window;
+        window.show(); window.activateWindow(); QTest::qWait(30);
+        auto *view = window.findChild<CanvasContainer *>();
+        auto *canvas = canvasOf(window);
+        auto *picker = toolButton(window, "Color Picker");
+        auto *move = toolButton(window, "Move Tool");
+        QVERIFY(picker && move);
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_M);
+        picker->click();
+        QTest::keyPress(view, Qt::Key_N);
+        QVERIFY(!picker->isChecked());
+        QTest::keyPress(view, Qt::Key_E);
+        QTest::qWait(250);
+        QTest::keyRelease(view, Qt::Key_N);
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("basiceraser"));
+        QTest::keyPress(view, Qt::Key_Space);
+        QVERIFY(move->isChecked());
+        QTest::keyRelease(view, Qt::Key_E);
+        QVERIFY(move->isChecked());
+        QTest::keyRelease(view, Qt::Key_Space);
+        QVERIFY(picker->isChecked());
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("binarybrush"));
+
+        QTest::keyPress(view, Qt::Key_N);
+        QTest::keyClick(view, Qt::Key_Period);
+        QTest::keyRelease(view, Qt::Key_N);
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("sketchbrush"));
+        // Deactivation cancels even a very short press, which would otherwise pin the eraser.
+        QTest::keyPress(view, Qt::Key_E);
+        QEvent deactivated(QEvent::WindowDeactivate);
+        QApplication::sendEvent(&window, &deactivated);
+        QTest::keyRelease(view, Qt::Key_E);
+        QCOMPARE(canvas->brushSettings()["name"].toString(), QString("sketchbrush"));
+    }
+
+    void eraserHoldPreferenceAppliesOnSave()
+    {
+        auto &shortcuts = Singleton<ShortcutManager>::instance();
+        const auto restorePreference = qScopeGuard([&] {
+            shortcuts.setRestoreHeldEraser(true);
+            shortcuts.saveToConfigure();
+        });
+        MainWindow window;
+        window.show(); window.activateWindow(); QTest::qWait(30);
+        auto *view = window.findChild<CanvasContainer *>();
+        auto *canvas = canvasOf(window);
+        {
+            ConfigureDialog dialog;
+            auto *option = dialog.findChild<QCheckBox *>("restoreHeldEraser");
+            QVERIFY(option && option->isChecked());
+            option->setChecked(false);
+            dialog.reject();
+            QVERIFY(shortcuts.restoreHeldEraser());
+        }
+        for (const bool enabled : {false, true}) {
+            ConfigureDialog dialog;
+            auto *option = dialog.findChild<QCheckBox *>("restoreHeldEraser");
+            QVERIFY(option);
+            QCOMPARE(option->isChecked(), !enabled);
+            option->setChecked(enabled);
+            dialog.accept();
+            QCOMPARE(ShortcutManager().restoreHeldEraser(), enabled);
+
+            view->setFocus();
+            QTest::keyClick(view, Qt::Key_B);
+            QTest::keyPress(view, Qt::Key_N);
+            QTest::qWait(250);
+            QTest::keyRelease(view, Qt::Key_N);
+            QCOMPARE(canvas->brushSettings()["name"].toString(), enabled ? QString("basicbrush") : QString("basiceraser"));
+        }
+    }
+
     void temporaryToolsRestoreModifiersFocusAndOverlaps()
     {
         MainWindow window;
@@ -776,6 +912,7 @@ private slots:
         QCOMPARE(activated.count(), 1);
         QTest::keyRelease(&window, Qt::Key_E, Qt::ShiftModifier);
         QCOMPARE(released.count(), 1);
+        QVERIFY(released.at(0).at(0).toBool());
         shortcut.setEnabled(false);
         QTest::keyClick(&window, Qt::Key_E, Qt::ControlModifier);
         QCOMPARE(activated.count(), 1);
@@ -785,6 +922,7 @@ private slots:
         QEvent deactivated(QEvent::WindowDeactivate);
         QApplication::sendEvent(&window, &deactivated);
         QCOMPARE(released.count(), 2);
+        QVERIFY(!released.at(1).at(0).toBool());
         QTest::keyRelease(&window, Qt::Key_E);
         QCOMPARE(released.count(), 2);
     }

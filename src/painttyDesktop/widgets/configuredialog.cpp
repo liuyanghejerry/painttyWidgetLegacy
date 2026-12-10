@@ -90,7 +90,9 @@ void ConfigureDialog::initShortcutList()
         const QString name = iterator.key();
         if (name == "colorpicker" || name == "movetool")
             shortcutItem->setText(2, tr("Hold to use"));
-        else if (name == "basicbrush" || name == "basiceraser" || name == "binarybrush"
+        else if (name == "basiceraser")
+            shortcutItem->setText(2, tr("Tap to select"));
+        else if (name == "basicbrush" || name == "binarybrush"
                  || name == "crayon" || name == "sketchbrush")
             shortcutItem->setText(2, tr("Select tool"));
         else
@@ -101,12 +103,14 @@ void ConfigureDialog::initShortcutList()
         shortcutItem->setFlags(shortcutItem->flags() | Qt::ItemIsEditable);
     }
     ui->shortcutList->expandAll();
+    ui->shortcutList->resizeColumnToContents(1);
     ui->shortcutList->resizeColumnToContents(2);
     ui->shortcutList->resizeColumnToContents(0);
 }
 
 void ConfigureDialog::initUi()
 {
+    ui->restoreHeldEraser->setChecked(Singleton<ShortcutManager>::instance().restoreHeldEraser());
     ui->auto_disable_ime_checkbox->setChecked(auto_disable_ime);
     ui->droid_font_checkbox->setChecked(use_droid_font);
 
@@ -165,7 +169,9 @@ void ConfigureDialog::acceptConfigure()
             }
         }
     }
-    Singleton<ShortcutManager>::instance().saveToConfigure();
+    auto &shortcuts = Singleton<ShortcutManager>::instance();
+    shortcuts.setRestoreHeldEraser(ui->restoreHeldEraser->isChecked());
+    shortcuts.saveToConfigure();
 
     //save auto disable IME settings
     if (ui->auto_disable_ime_checkbox->isChecked() != auto_disable_ime)

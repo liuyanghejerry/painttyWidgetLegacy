@@ -1,6 +1,7 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QPair>
 
@@ -92,10 +93,17 @@ private:
     QActionGroup *brushActionGroup_;
     QToolButton *colorPickerButton_;
     QToolButton *moveToolButton_;
-    QToolButton *persistentTool_ = nullptr;
-    QList<QPair<SingleShortcut *, QToolButton *>> heldTools_;
+    QAction *eraserAction_ = nullptr;
+    QString selectedBrush_;
+    QString activeBrush_;
+    QAction *activeTool_ = nullptr;
+    QAction *persistentTool_ = nullptr;
+    QList<QPair<SingleShortcut *, QAction *>> heldTools_;
+    QElapsedTimer eraserHold_;
+    void selectPersistentTool(QAction *tool);
+    void applyBrush(const QString &brushName);
     void updateActiveTool();
-    void registerTemporaryTool(const QKeySequence &key, QToolButton *button);
+    void registerTemporaryTool(const QKeySequence &key, QAction *tool);
     QHash<QString, bool> keyMap_;
     QString currentProjectPath_;
 

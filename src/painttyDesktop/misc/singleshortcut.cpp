@@ -41,11 +41,11 @@ void SingleShortcut::setEnabled(bool enabled)
     shortcut_->setEnabled(enabled);
 }
 
-void SingleShortcut::release()
+void SingleShortcut::release(bool keyReleased)
 {
     if (!active_) return;
     active_ = false;
-    emit inactivated();
+    emit inactivated(keyReleased);
 }
 
 bool SingleShortcut::eventFilter(QObject *obj, QEvent *event)
@@ -56,7 +56,7 @@ bool SingleShortcut::eventFilter(QObject *obj, QEvent *event)
         // Match the key that activated us, even if modifiers or focus changed.
         if (!keyEvent->isAutoRepeat() && !key_.isEmpty()
                 && keyEvent->key() == key_[key_.count() - 1].key()) {
-            release();
+            release(true);
             return true;
         }
     } else if ((event->type() == QEvent::WindowDeactivate && obj == window_)

@@ -15,6 +15,8 @@ public:
 
     explicit ShortcutManager(QObject *parent = 0);
     const QVariantMap& allShortcutMap() const;
+    bool restoreHeldEraser() const { return restoreHeldEraser_; }
+    void setRestoreHeldEraser(bool enabled) { restoreHeldEraser_ = enabled; }
     
 signals:
     // QVariantMap is the changed shortcut
@@ -31,6 +33,7 @@ public slots:
     
 private:
     Q_DISABLE_COPY(ShortcutManager)
+    bool restoreHeldEraser_ = true;
     QVariantMap shortcut_conf;
     QVariantMap default_conf;
     // each item in QVariantMap has scheme:

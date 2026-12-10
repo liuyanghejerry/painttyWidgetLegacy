@@ -50,6 +50,8 @@
 #include "colorbox.h"
 
 namespace {
+constexpr qint64 EraserHoldMs = 200;
+
 class DocumentChange : public QUndoCommand
 {
 public:
@@ -116,7 +118,7 @@ void MainWindow::init()
     setWindowTitle(tr("Mr.Paint"));
 
     // 创建快捷键管理器
-    shortcutManager_ = new ShortcutManager(this);
+    shortcutManager_ = &Singleton<ShortcutManager>::instance();
 
     ui->centralWidget->setBackgroundRole(QPalette::Dark);
 
@@ -234,7 +236,12 @@ void MainWindow::toolbarInit()
         action->setAutoRepeat(false);
         brushActionGroup_->addAction(action);
 
-        regShortcut<>(item->shortcut(), [action]() { action->trigger(); }, false);
+        if (item->name() == "BasicEraser") {
+            eraserAction_ = action;
+            registerTemporaryTool(item->shortcut(), action);
+        } else {
+            regShortcut<>(item->shortcut(), [action]() { action->trigger(); }, false);
+        }
 
         action->setToolTip(
                     tr("%1\n"
@@ -264,7 +271,7 @@ void MainWindow::toolbarInit()
 
     auto colorpicker_key = Singleton<ShortcutManager>::instance()
             .shortcut("colorpicker")["key"].toString();
-    registerTemporaryTool(QKeySequence(colorpicker_key), colorPickerButton_);
+    registerTemporaryTool(QKeySequence(colorpicker_key), colorpicker);
     colorpicker->setToolTip(tr("%1\nHold: %2").arg(colorpicker->text(), colorpicker_key));
 
     // doing hacking for move tool
@@ -285,7 +292,7 @@ void MainWindow::toolbarInit()
     
     auto movetool_key = Singleton<ShortcutManager>::instance()
             .shortcut("movetool")["key"].toString();
-    registerTemporaryTool(QKeySequence(movetool_key), moveToolButton_);
+    registerTemporaryTool(QKeySequence(movetool_key), moveTool);
     moveTool->setToolTip(tr("%1\nHold: %2").arg(moveTool->text(), movetool_key));
 
     // for brush width
@@ -454,9 +461,9 @@ void MainWindow::shortcutInit()
         this->ui->centralWidget->resetView();
     });
     if (shortcutManager_->shortcut("movetool")["key"].toString() == "C")
-        registerTemporaryTool(QKeySequence(Qt::Key_Space), moveToolButton_);
+        registerTemporaryTool(QKeySequence(Qt::Key_Space), moveToolButton_->defaultAction());
     if (shortcutManager_->shortcut("basiceraser")["key"].toString() == "N")
-        regShortcut<>(QKeySequence("E"), [this]() { changeToBrush("BasicEraser"); }, false);
+        registerTemporaryTool(QKeySequence("E"), eraserAction_);
 }
 
 void MainWindow::onColorGridDroped(int id)
@@ -517,14 +524,12 @@ void MainWindow::onPanoramaRefresh()
 
 void MainWindow::onMoveToolPressed(bool checked)
 {
-    persistentTool_ = checked ? moveToolButton_ : nullptr;
-    updateActiveTool();
+    selectPersistentTool(checked ? moveToolButton_->defaultAction() : nullptr);
 }
 
 void MainWindow::onColorPickerPressed(bool checked)
 {
-    persistentTool_ = checked ? colorPickerButton_ : nullptr;
-    updateActiveTool();
+    selectPersistentTool(checked ? colorPickerButton_->defaultAction() : nullptr);
 }
 
 void MainWindow::rebuildLayerList()
@@ -976,12 +981,27 @@ bool MainWindow::regShortcut(const QKeySequence& k, T func, bool autoRepeat)
 
 void MainWindow::changeToBrush(const QString &brushName)
 {
-    persistentTool_ = nullptr;
+    selectedBrush_ = brushName;
+    selectPersistentTool(nullptr);
+}
+
+void MainWindow::selectPersistentTool(QAction *tool)
+{
+    // An explicit choice while erasing takes precedence over the pending release.
+    if (eraserHold_.isValid()) {
+        heldTools_.removeIf([this](const auto &held) { return held.second == eraserAction_; });
+        eraserHold_.invalidate();
+    }
+    persistentTool_ = tool;
+    updateActiveTool();
+}
+
+void MainWindow::applyBrush(const QString &brushName)
+{
     for (auto *action : brushActionGroup_->actions()) {
         if (action->objectName().compare(brushName, Qt::CaseInsensitive) == 0) action->setChecked(true);
     }
     ui->canvas->changeBrush(brushName);
-    if (!brushSettingControl_) return;
     auto f = ui->canvas->brushFeatures();
     brushSettingControl_->setHardnessEnabled(f.support(BrushFeature::HARDNESS));
     brushSettingControl_->setThicknessEnabled(f.support(BrushFeature::THICKNESS));
@@ -989,33 +1009,58 @@ void MainWindow::changeToBrush(const QString &brushName)
     brushSettingControl_->setExtendEnabled(f.support(BrushFeature::EXTEND));
     brushSettingControl_->setMixinEnabled(f.support(BrushFeature::MIXIN));
     onBrushSettingsChanged(ui->canvas->brushSettings());
-    updateActiveTool();
 }
 
 void MainWindow::updateActiveTool()
 {
-    if (!ui || !colorPickerButton_ || !moveToolButton_) return;
-    const auto *tool = heldTools_.isEmpty() ? persistentTool_ : heldTools_.last().second;
-    ui->centralWidget->setPanning(tool == moveToolButton_);
-    colorPickerButton_->setChecked(tool == colorPickerButton_);
-    moveToolButton_->setChecked(tool == moveToolButton_);
-    if (tool == colorPickerButton_) ui->canvas->onColorPicker(true);
-    else if (tool == moveToolButton_) ui->canvas->onMoveTool(true);
+    if (!brushSettingControl_) return;
+    const QString brush = eraserHold_.isValid() ? eraserAction_->objectName() : selectedBrush_;
+    auto *tool = heldTools_.isEmpty() ? persistentTool_ : heldTools_.last().second;
+    if (tool == eraserAction_) tool = nullptr; // The eraser draws with the normal brush input mode.
+    const bool picking = tool == colorPickerButton_->defaultAction();
+    const bool panning = tool == moveToolButton_->defaultAction();
+    colorPickerButton_->setChecked(picking);
+    moveToolButton_->setChecked(panning);
+    if (activeBrush_ == brush && activeTool_ == tool) return;
+    if (activeBrush_ != brush) {
+        activeBrush_ = brush;
+        applyBrush(brush);
+    }
+    activeTool_ = tool;
+    ui->centralWidget->setPanning(panning);
+    if (picking) ui->canvas->onColorPicker(true);
+    else if (panning) ui->canvas->onMoveTool(true);
     else ui->canvas->onColorPicker(false);
 }
 
-void MainWindow::registerTemporaryTool(const QKeySequence &key, QToolButton *button)
+void MainWindow::registerTemporaryTool(const QKeySequence &key, QAction *tool)
 {
     if (key.isEmpty() || keyMap_.contains(key.toString())) return;
     keyMap_.insert(key.toString(), true);
     auto *shortcut = new SingleShortcut(this);
     shortcut->setKey(key);
-    connect(shortcut, &SingleShortcut::activated, this, [this, shortcut, button]() {
-        heldTools_.append(qMakePair(shortcut, button));
+    connect(shortcut, &SingleShortcut::activated, this, [this, shortcut, tool]() {
+        if (tool == eraserAction_) {
+            if (!shortcutManager_->restoreHeldEraser()) {
+                changeToBrush(tool->objectName());
+                return;
+            }
+            if (!eraserHold_.isValid()) eraserHold_.start();
+        }
+        heldTools_.append(qMakePair(shortcut, tool));
         updateActiveTool();
     });
-    connect(shortcut, &SingleShortcut::inactivated, this, [this, shortcut, button]() {
-        heldTools_.removeAll(qMakePair(shortcut, button));
+    connect(shortcut, &SingleShortcut::inactivated, this, [this, shortcut, tool](bool keyReleased) {
+        if (!heldTools_.removeOne(qMakePair(shortcut, tool))) return;
+        // The configured key and its alias can overlap. End the gesture on the last release.
+        if (tool == eraserAction_ && std::none_of(heldTools_.cbegin(), heldTools_.cend(),
+                [tool](const auto &held) { return held.second == tool; })) {
+            if (keyReleased && eraserHold_.elapsed() < EraserHoldMs) {
+                selectedBrush_ = tool->objectName();
+                persistentTool_ = nullptr;
+            }
+            eraserHold_.invalidate();
+        }
         updateActiveTool();
     });
 }

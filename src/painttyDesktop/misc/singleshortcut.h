@@ -19,7 +19,7 @@ public:
     
 signals:
     void activated();
-    void inactivated();
+    void inactivated(bool keyReleased);
     
 public slots:
     void setEnabled(bool e);
@@ -29,7 +29,7 @@ private:
     QShortcut *shortcut_;
     QWidget *window_;
     bool active_ = false;
-    void release();
+    void release(bool keyReleased = false);
     
 };
 
