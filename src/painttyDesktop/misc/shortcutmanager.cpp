@@ -142,7 +142,7 @@ bool ShortcutManager::loadFromConfigure()
                        QSettings::defaultFormat(),
                        qApp);
     settings.sync();
-
+    restoreHeldEraser_ = settings.value("shortcuts/restore_held_eraser", true).toBool();
     if( !settings.contains("shortcuts/user") ){
         return false;
     }
@@ -169,6 +169,7 @@ bool ShortcutManager::saveToConfigure()
                        QSettings::defaultFormat(),
                        qApp);
     settings.setValue("shortcuts/user", shortcut_conf);
+    settings.setValue("shortcuts/restore_held_eraser", restoreHeldEraser_);
     settings.sync();
 
     return true;

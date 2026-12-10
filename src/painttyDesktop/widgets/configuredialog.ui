@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>362</width>
-    <height>315</height>
+    <width>480</width>
+    <height>335</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -91,6 +91,13 @@
            <string>Behavior</string>
           </property>
          </column>
+        </widget>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="restoreHeldEraser">
+         <property name="text">
+          <string>Restore the previous tool after holding the eraser shortcut</string>
+         </property>
         </widget>
        </item>
        <item>

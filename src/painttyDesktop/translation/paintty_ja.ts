@@ -179,6 +179,11 @@
     </message>
     <message>
         <location filename="../widgets/configuredialog.ui" line="99"/>
+        <source>Restore the previous tool after holding the eraser shortcut</source>
+        <translation>消しゴムのショートカットを長押しして離すと元のツールに戻る</translation>
+    </message>
+    <message>
+        <location filename="../widgets/configuredialog.ui" line="99"/>
         <source>Double click the shortcut and press your shortcut keys.</source>
         <translation>変更するショートカットをダブルクリックし、割り当てるキーを押してください。</translation>
     </message>
@@ -201,6 +206,11 @@
         <location filename="../widgets/configuredialog.cpp" line="92"/>
         <source>Hold to use</source>
         <translation>押している間使用</translation>
+    </message>
+    <message>
+        <location filename="../widgets/configuredialog.cpp" line="94"/>
+        <source>Tap to select</source>
+        <translation>短押しで選択</translation>
     </message>
     <message>
         <location filename="../widgets/configuredialog.cpp" line="95"/>

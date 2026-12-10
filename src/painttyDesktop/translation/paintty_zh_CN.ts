@@ -196,6 +196,11 @@
     </message>
     <message>
         <location filename="../widgets/configuredialog.ui" line="99"/>
+        <source>Restore the previous tool after holding the eraser shortcut</source>
+        <translation>长按橡皮快捷键，松开后恢复上一个工具</translation>
+    </message>
+    <message>
+        <location filename="../widgets/configuredialog.ui" line="99"/>
         <source>Double click the shortcut and press your shortcut keys.</source>
         <translation>双击要修改的快捷键，然后按下要设置的按键。</translation>
     </message>
@@ -218,6 +223,11 @@
         <location filename="../widgets/configuredialog.cpp" line="92"/>
         <source>Hold to use</source>
         <translation>按住使用</translation>
+    </message>
+    <message>
+        <location filename="../widgets/configuredialog.cpp" line="94"/>
+        <source>Tap to select</source>
+        <translation>轻点选中</translation>
     </message>
     <message>
         <location filename="../widgets/configuredialog.cpp" line="95"/>
